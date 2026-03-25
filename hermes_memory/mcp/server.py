@@ -1,14 +1,15 @@
 """
 hermes-memory MCP server.
 
-Exposes 7 tools:
-    memory_write    store a new fact
-    memory_search   query hot + cold facts by FTS5
-    memory_tick     advance turn counter, trigger scope cooling
-    memory_status   session injection payload (hot facts + gauge)
-    memory_reflect  on-demand synthesis grouped by type
-    memory_export   dump all facts as plain notation
-    memory_purge    hard-delete superseded / archived facts
+Exposes 8 tools:
+    memory_write      store a new fact
+    memory_search     query hot + cold facts by FTS5
+    memory_tick       advance turn counter, trigger scope cooling
+    memory_status     session injection payload (hot facts + gauge)
+    memory_reflect    on-demand synthesis grouped by type
+    memory_export     dump all facts as plain notation
+    memory_purge      hard-delete superseded / archived facts
+    memory_optimize   compress MEMORY.md/USER.md and migrate C/D/V facts to DB
 """
 
 from __future__ import annotations
@@ -202,6 +203,32 @@ async def list_tools() -> list[Tool]:
                         "description": "Which facts to include. Default: all (active + cold).",
                         "default": "all",
                     },
+                },
+            },
+        ),
+        Tool(
+            name="memory_optimize",
+            description=(
+                "Compress MEMORY.md and USER.md to reduce injection cost, and migrate "
+                "any C/D/V/? facts found in those files into the hermes-memory DB.\n"
+                "Only acts when MEMORY.md > threshold% or USER.md > threshold% (default 55%).\n"
+                "If both are below threshold, returns immediately with no changes.\n"
+                "Safe to call on a schedule (e.g. 2x/day via cron)."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "threshold_pct": {
+                        "type": ["number", "string"],
+                        "description": "Trigger threshold in percent (default 55). Only act if either file exceeds this.",
+                        "default": 55,
+                    },
+                    "dry_run": {
+                        "type": "boolean",
+                        "description": "If true, compute what would change but do not write files.",
+                        "default": False,
+                    },
+                    "session_id": {"type": "string"},
                 },
             },
         ),
@@ -517,6 +544,38 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             type="text",
             text=f"purged: {count} fact(s)\ngauge: {g['pct']}%",
         )]
+
+    # --------------------------------------------------- memory_optimize ---
+    if name == "memory_optimize":
+        from ..core.optimize import optimize
+
+        threshold = float(arguments.get("threshold_pct", 55))
+        dry_run   = bool(arguments.get("dry_run", False))
+
+        result = optimize(c, session_id, threshold_pct=threshold, dry_run=dry_run)
+
+        if not result["action_taken"]:
+            return [TextContent(
+                type="text",
+                text=(
+                    f"no action needed\n"
+                    f"MEMORY: {result['memory_before']}%  USER: {result['user_before']}%\n"
+                    f"(both below {threshold:.0f}% threshold)"
+                ),
+            )]
+
+        lines = [
+            "optimized:" + (" (dry run)" if dry_run else ""),
+            f"  MEMORY: {result['memory_before']}% → {result['memory_after']}%"
+            + (f"  ({result['memory_migrated']} facts migrated)" if result["memory_migrated"] else ""),
+            f"  USER:   {result['user_before']}% → {result['user_after']}%"
+            + (f"  ({result['user_migrated']} facts migrated)" if result["user_migrated"] else ""),
+        ]
+        total_migrated = result["memory_migrated"] + result["user_migrated"]
+        if total_migrated:
+            lines.append(f"  {total_migrated} fact(s) moved to hermes-memory DB")
+
+        return [TextContent(type="text", text="\n".join(lines))]
 
     return [TextContent(type="text", text=f"unknown tool: {name}")]
 

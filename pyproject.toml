@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hermes-memory"
-version = "0.2.0"
+version = "0.3.0"
 description = "Persistent, structured memory layer for LLM agents — MCP-native, zero infra, SQLite-backed."
 readme = "README.md"
 license = { text = "MIT" }

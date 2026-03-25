@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 (2026-03-25)
+
+### Added
+- `memory_optimize` — new MCP tool (8th tool). Reads MEMORY.md and USER.md,
+  compresses verbose entries with abbreviation substitution, and migrates any
+  C/D/V/? facts found in those files into the hermes-memory DB automatically.
+  Only acts when either file exceeds the threshold (default 55%). Safe to call
+  on a schedule. Supports `dry_run=true` for preview without writing.
+- `hermes_memory/core/optimize.py` — compression engine with `COMPRESS_MAP`
+  (FR/EN abbreviations), `_extract_and_migrate`, and `optimize()`.
+- 10 new tests in `tests/test_optimize.py` — all passing (52 total).
+
 ## 0.2.0 — 2026-03-24
 
 **Feat: Hermes plugin integration** — hermes-memory now ships a Hermes v0.4.0
